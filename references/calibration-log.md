@@ -1,0 +1,72 @@
+# Calibration log
+
+Point-in-time backtests: each case is run "as of" a date before its outcome was public, with
+`isr backtest KEY --as-of YYYY-MM-DD`. The spine keeps only what was public on that date:
+annual figures from 31 May after the fiscal year, quarters after their filing deadline,
+shareholding 21 days after quarter-end, and prices up to the date. Thresholds are changed only
+when a pattern holds across cases, never to rescue a single name.
+
+## Round 1 (2026-11-27, framework 0.1.0): scripted tier
+
+| Case | As of | Outcome later | Scripted result | RED / KILL that fired |
+|---|---|---|---|---|
+| Gensol Engineering | 2024-12-31 | rating defaults, SEBI order on fund diversion (2025) | **AVOID** | KILL F-CFO-NEG; RED CFO/EBITDA, other income, leverage, cover, dilution |
+| Kwality | 2017-12-31 | loan defaults, bank-fraud case (2018) | **PASS** | CFO/EBITDA 0.19, net debt/EBITDA 3.4x |
+| Brightcom Group | 2022-12-31 | SEBI order on misstated accounts (2023) | **PASS** | CFO/EBITDA 0.36, idle cash, dilution 15%/yr |
+| Vakrangee | 2017-12-31 | collapse; auditor resignation (2018) | **WATCHLIST cap** | idle cash (27% of assets earning -0.3%); only 3 years visible |
+| Manpasand Beverages | 2018-04-30 | auditor resignation (2018); GST fraud case | **WATCHLIST cap** | dilution 9.2%/yr (numbers otherwise clean) |
+| Garware Technical Fibres | 2020-06-30 | strong performer | PROCEED | none |
+| Ratnamani Metals | 2020-06-30 | strong performer | PASS | CFO/EBITDA 0.599 vs 0.60 floor (miss by 0.001) |
+| Caplin Point | 2020-06-30 | strong performer | PASS | CFO/EBITDA 0.35, debtor days +67 |
+| Shilchar Technologies | 2020-06-30 | multibagger after a sector inflection | PASS | debtor days, other income, leverage, dilution |
+
+**Result.** 5 of 5 blow-ups were stopped (AVOID or PASS) or capped at WATCHLIST before the
+event. 0 of 4 later winners were marked AVOID. 3 of 4 winners were PASSed, which is the cost of
+avoiding loss: Caplin on real receivable concerns, Shilchar as a shrinking business before its
+inflection, and Ratnamani by a hair.
+
+**Changes made**
+1. `forensic.yield_on_cash` gained a RED level (yield < 2% when cash and investments are ≥ 15% of
+   assets). Both accounting-fraud cases (Vakrangee, Brightcom) held 20%+ of assets as "cash"
+   earning about nothing; no winner did.
+2. Backtest gates report `unknown` instead of `fail` when too few years are visible.
+
+**Not changed (deliberately)**
+- `quality_floor.cfo_to_ebitda_5y_min` 0.60: Ratnamani's 0.599 is one data point.
+- Debtor-days and other-income RED levels: they hit two winners, but on real concerns.
+
+**Limits of this round**
+- 9 cases is far too few to tune thresholds statistically; treat these as sanity checks.
+- Screener shows only ~12 years, so cases before ~2018 have short histories.
+- Survivorship: winners were chosen knowing they won. Add random small caps per year to
+  measure base rates properly.
+
+## Round 1 reading tier (2026-11-27)
+
+The two capped cases were read from their pre-event annual reports only (no web search, no
+later knowledge). All 8 flag quotes matched their cited pages (fuzzy score 100/100).
+
+| Case | Reading result | Effect on the gate |
+|---|---|---|
+| Manpasand (AR FY15–FY17) | RED B-RPT-ACQ: whole business of a key-management firm bought for ₹8 cr, no valuation disclosed, booked inconsistently across two years; AMBER pay growth; dilution confirmed as real equity (IPO + ₹500 cr QIP) | 2 RED → **PASS** (was WATCHLIST cap); judgment call |
+| Vakrangee (AR FY13–FY17) | Idle cash confirmed: ₹517 cr in non-interest current accounts while borrowing ₹144 cr of cash credit; AMBER MD pay up 300% vs profit up 34% | stays **WATCHLIST cap** |
+
+Neither filing set would have produced an AVOID: clean audit opinions, unchanged auditors, clean
+CARO. The auditor resignations came later. Both companies carried large advances to unnamed
+counterparties (Manpasand up to ₹153 cr of capital advances; Vakrangee ₹282 cr of vendor advances).
+
+**Changes made**
+3. New worker check `A-ADVANCES` (AMBER): advances > 10% of assets with counterparties not named.
+   Kept AMBER until Round 2 shows whether healthy companies also trip it; promote to RED if not.
+4. Catalogue updated to show the RED level of F-CASH-YIELD (code already had it).
+
+**Takeaway.** For accounting fraud that keeps the books internally consistent, the numbers and
+the filings at best cap the verdict; they rarely give a clean AVOID before the auditor or
+regulator acts. That is why the price test and the WATCHLIST cap matter, and why the quarterly
+review treats an auditor resignation or a new KILL as an immediate exit.
+
+## Next round (suggested)
+- 10–20 random small caps per year (2016–2021) as of mid-year, to measure how often each flag fires
+  on ordinary companies (base rates), and so how much a RED really means.
+- Run the reading tier on two of the winners to see whether A-ADVANCES fires on healthy companies.
+- Repeat-run consistency: run P2.2 and P4.3 twice on the same data; scores should match within ±1.

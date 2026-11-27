@@ -1,0 +1,22 @@
+# Your portfolio policy. Edit these; the decision engine reads them. They are not advice.
+
+hurdle_rate: 0.18                 # minimum base-case annual return per share to BUY
+bear_drawdown_max_3y: 0.35        # worst acceptable bear-case price fall over 3 years
+upside_downside_min: 2.5          # (base upside) / (bear downside)
+buy_high_extra_return: 0.05       # BUY (High conviction) needs hurdle + this
+horizon_years: 5                  # the return the price test uses; 10-year is reported too
+
+liquidity:
+  intended_position_inr: 1000000  # typical position size for the exit test
+  adtv_participation: 0.20        # share of average daily traded value you can be
+  max_exit_days: 10
+
+# Informational only: the Skill reports the band, you decide the size.
+position_size_bands:
+  buy_starter: "2% of portfolio"
+  buy_high: "5% of portfolio"
+  watchlist: "0% (no capital)"
+
+data_staleness_days_for_compare: 120
+full_rerun_after_days: 365
+smallcap_mcap_ceiling_cr: 33000   # update from AMFI's semi-annual list; used for a warning only

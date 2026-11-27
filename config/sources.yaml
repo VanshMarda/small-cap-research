@@ -1,0 +1,56 @@
+# Where documents come from and how politely we fetch them.
+# Tier 1 = primary filings; tier 2 = aggregators (cross-check only); tier 3 = news / web.
+
+user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+
+# Minimum seconds between two requests to the same host (shared across processes).
+rate_limit_seconds:
+  default: 2.5
+  www.screener.in: 3.0
+  www.bseindia.com: 4.0
+  nsearchives.nseindia.com: 4.0
+
+cache_ttl_hours:
+  page: 24        # HTML pages and JSON APIs
+  pdf: 87600      # filed PDFs never change
+
+timeouts_seconds: {connect: 15, read: 90}
+max_pdf_mb: 120
+
+screener:
+  base: "https://www.screener.in"
+  # Breakdown rows fetched from /api/company/<id>/schedules/
+  schedules:
+    profit-loss: ["Sales", "Expenses", "Other Income", "Net Profit"]
+    balance-sheet: ["Borrowings", "Other Liabilities", "Fixed Assets", "Other Assets"]
+    cash-flow: ["Cash from Operating Activity", "Cash from Investing Activity", "Cash from Financing Activity"]
+  chart_days: 3652
+
+company_site:
+  max_depth: 3
+  max_pages: 60
+  keywords: [investor, financial, annual, report, result, shareholding, share-holding, transcript,
+             concall, conference, earnings, presentation, disclosure, regulation-46, reg-46, "reg 46",
+             "regulation 46", credit, rating, polic, agm, notice, governance, subsidiar, stock-exchange,
+             intimation, announcement, analyst, "investor relations"]
+
+browser:
+  provider: chrome          # chrome | builtin | off  (see modules/browser-collect.md)
+  pace_seconds: 4
+  screener_export: false    # uses your existing Screener login in Chrome; off by default (it is a download)
+
+# Document targets (target, minimum) used by `isr coverage`.
+targets:
+  annual_report:    {target: 5, minimum: 3}
+  quarterly_result: {target: 8, minimum: 4}
+  transcript:       {target: 8, minimum: 4}     # "no calls held" satisfies the minimum, recorded as a transparency signal
+  presentation:     {target: 8, minimum: 0}
+  shareholding:     {target: 12, minimum: 8}    # Screener's quarterly table counts; PDFs add pledge detail
+  rating_rationale: {target: 3, minimum: 0}     # minimum becomes 1 when the company has rated debt
+  announcement:     {target: 40, minimum: 5}
+
+tiers:
+  1: [annual_report, quarterly_result, transcript, presentation, shareholding, rating_rationale,
+      announcement, agm_notice, drhp, regulator_order]
+  2: [screener]
+  3: [web, news]

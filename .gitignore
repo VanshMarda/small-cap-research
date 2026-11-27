@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.DS_Store
+# research data lives outside the skill (~/stock-research); never commit it
+stock-research/
+*.pdf

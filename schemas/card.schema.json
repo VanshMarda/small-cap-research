@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Stage card envelope",
+  "description": "Every analysis stage writes cards/<stage>.json in this shape. Stage-specific content goes in `payload` (required keys per stage are listed in scripts/isr/cards/validate.py).",
+  "type": "object",
+  "required": ["stage", "company", "run_id", "as_of", "basis", "key_metrics", "findings", "flags", "unexplained", "data_gaps", "confidence", "payload"],
+  "properties": {
+    "stage": {"type": "string", "pattern": "^P[0-9]\\.[0-9]$"},
+    "company": {"type": "string"},
+    "run_id": {"type": "string"},
+    "as_of": {"type": "string"},
+    "framework_version": {"type": "string"},
+    "basis": {
+      "type": "object",
+      "properties": {
+        "statements": {"enum": ["consolidated", "standalone", "n/a"]},
+        "unit": {"type": "string"},
+        "periods": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "key_metrics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "value", "source"],
+        "properties": {
+          "name": {"type": "string"},
+          "value": {},
+          "unit": {"type": "string"},
+          "period": {"type": "string"},
+          "source": {"type": "string"}
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "text", "citations"],
+        "properties": {
+          "id": {"type": "string"},
+          "type": {"enum": ["FACT", "CLAIM", "INFERENCE"]},
+          "text": {"type": "string", "minLength": 5},
+          "quote": {"type": "string"},
+          "citations": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+        }
+      }
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "severity", "check", "citations", "resolved"],
+        "properties": {
+          "id": {"type": "string"},
+          "severity": {"enum": ["KILL", "RED", "AMBER"]},
+          "check": {"type": "string"},
+          "value": {},
+          "threshold_key": {"type": ["string", "null"]},
+          "threshold": {},
+          "citations": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+          "resolved": {"type": "boolean"},
+          "resolution": {"type": "string"},
+          "resolution_citations": {"type": "array", "items": {"type": "string"}},
+          "source": {"enum": ["script", "worker"]}
+        }
+      }
+    },
+    "score": {
+      "type": ["object", "null"],
+      "properties": {
+        "value": {},
+        "rubric_row": {"type": "string"}
+      }
+    },
+    "unexplained": {"type": "array"},
+    "data_gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["item", "searched"],
+        "properties": {"item": {"type": "string"}, "searched": {"type": "array", "items": {"type": "string"}, "minItems": 1}}
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "required": ["level", "reason"],
+      "properties": {"level": {"enum": ["HIGH", "MEDIUM", "LOW"]}, "reason": {"type": "string"}}
+    },
+    "payload": {"type": "object"}
+  }
+}

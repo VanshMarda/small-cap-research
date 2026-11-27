@@ -1,0 +1,35 @@
+# Version 1 covers non-financial companies only. A company that matches any rule below is
+# OUT OF SCOPE: the Skill stops and tells the user, and runs no analysis.
+#
+# Screener classifies every listed company into macro sector > sector > industry > basic industry,
+# encoded in its /market/ paths (e.g. /market/IN05/IN0501/...). IN05 is Financial Services:
+# banks, NBFCs, HFCs, MFIs, insurers, AMCs, brokers, exchanges, depositories, ratings,
+# fintech, holding companies and investment companies.
+
+stop_macro_sectors:
+  IN05: Financial Services
+
+# Industries outside IN05 that also need a different method (trust units, not companies).
+stop_industries:
+  - Real Estate Investment Trusts (REITs)
+  - Real Estate Investment Trusts
+  - Infrastructure Investment Trusts (InvITs)
+  - InvITs
+
+# Used only when Screener gives no classification.
+keyword_stops: [bank, nbfc, "non banking financial", "housing finance", microfinance, insurance,
+                "asset management", "stock broking", stockbroking, "investment company",
+                "core investment company", "holding company"]
+
+# Supporting evidence from an annual report (financial-sector statement formats).
+annual_report_markers:
+  - "Division III of Schedule III"
+  - "Section 45-IA of the Reserve Bank of India Act"
+  - "Third Schedule to the Banking Regulation Act"
+  - "Insurance Regulatory and Development Authority"
+
+message: >-
+  {name} is classified as {classification}. Version 1 of this Skill analyses non-financial
+  companies only, because lenders, insurers and other financial companies need different
+  metrics (net interest margin, credit costs, asset quality, capital adequacy, solvency,
+  book value). No analysis was run. A financial-sector module can be added later.

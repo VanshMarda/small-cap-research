@@ -1,0 +1,84 @@
+# Every threshold used by the scripted checks (scripts/isr/analysis/forensics.py) and the
+# decision gates (decide.py). Cards cite these by key in `threshold_key` (e.g.
+# "forensic.cfo_to_ebitda_5y"). Values are starting points, NOT calibrated: tune them with
+# point-in-time backtests before trusting verdicts. Severity meaning:
+#   KILL  -> AVOID, whatever else is true
+#   RED   -> two or more unresolved = PASS; one = verdict capped at WATCHLIST
+#   AMBER -> reported; blocks BUY (High conviction) when it is a governance/forensic amber
+
+cost_of_capital: 0.14            # pre-tax; used for ROCE-vs-cost tests and the moat rubric
+nominal_gdp_growth: 0.10         # terminal growth fallback when no cited industry figure exists
+
+forensic:
+  cfo_to_ebitda_5y:                {red_below: 0.50, amber_below: 0.70}
+  cfo_cum_5y_negative_with_profit: {kill: true}
+  cfo_to_pat_5y:                   {amber_below: 0.80}
+  debtor_days_change_3y:           {red_above: 30, amber_above: 15}
+  inventory_days_change_3y:        {amber_above: 30}
+  receivables_vs_sales_growth_3y:  {amber_ratio_above: 1.5}   # receivables CAGR / sales CAGR
+  other_income_share_pbt_3y:       {red_above: 0.25, amber_above: 0.15}
+  effective_tax_rate_3y:           {amber_below: 0.18, statutory: 0.2517}
+  yield_on_cash:                   {amber_below: 0.03, red_below: 0.02, red_min_cash_to_assets: 0.15}   # RED: big "cash" earning ~nothing (Vakrangee, Brightcom backtests)
+  implied_cost_of_debt:            {amber_below: 0.05}
+  cash_and_debt_both_high:         {cash_to_assets_above: 0.10, debt_to_equity_above: 0.50}
+  cwip_to_net_block:               {amber_above: 0.30}
+  contingent_liabilities_to_networth: {red_above: 0.30, amber_above: 0.15}
+  rpt_revenue_share:               {red_above: 0.10, amber_above: 0.05}
+  standalone_consolidated_profit_gap: {amber_above: 0.20}
+  depreciation_rate_change:        {amber_abs_change: 0.02}
+  accruals_ratio:                  {amber_above: 0.10}
+  beneish_m:                       {amber_above: -1.78}
+  altman_z_double_prime:           {amber_below: 1.10}
+  piotroski_f:                     {amber_below: 4}
+  material_restatement:            {kill: true}
+
+balance_sheet:
+  net_debt_to_ebitda:              {red_above: 3.0, quality_max: 2.0}
+  interest_cover:                  {red_below: 2.0, quality_min: 4.0}
+  debt_maturing_24m_to_cfo:        {amber_above: 1.0}
+  share_count_cagr_5y:             {red_above: 0.05, amber_above: 0.02}
+
+governance:
+  pledge_pct_of_promoter:          {kill_above: 0.50, red_above: 0.20, amber_above: 0.0}
+  pledge_rising_quarters_of_4:     {red_at_least: 2}
+  promoter_holding_drop_3y_pp:     {red_above: 10, amber_above: 5}
+  managerial_remuneration_to_net_profit: {red_above: 0.11, amber_above: 0.07}
+  independent_director_exits_3y:   {amber_at_least: 2}
+
+management:
+  say_do_hit_rate:                 {red_below: 0.50}
+  evasion_c_share:                 {red_above: 0.25, amber_above: 0.15}
+  execution_quality_min: 3
+  min_quarters_for_high_conviction: 8
+
+quality_floor:
+  moat_min_score: 3
+  roce_5y_avg_min: 0.15
+  roce_5y_avg_alt_min: 0.12
+  incremental_roce_3y_alt_min: 0.20
+  cfo_to_ebitda_5y_min: 0.60
+  net_debt_to_ebitda_max: 2.0
+  interest_cover_min: 4.0
+
+growth:
+  implied_share_multiple_red_above: 2.0       # year-10 share / today's share
+  base_case_10y_cagr_justify_above: 0.20
+  fade_years_by_moat: {5: 7, 4: 5, 3: 4, 2: 2, 1: 2}
+  scenario_probabilities: {bear: 0.25, base: 0.50, bull: 0.25}
+  leverage_ceiling_net_debt_to_ebitda: 2.0
+
+business:
+  top_customer_share:              {amber_above: 0.20, red_above: 0.40}
+  low_roce_segment:                {capital_share_above: 0.25, roce_below: 0.10}
+
+industry:
+  policy_profit_share:             {amber_above: 0.20}
+  peer_capacity_addition:          {amber_above: 0.30}
+
+# What counts as a move that needs an explanation (P2.1) or a material change (review_diff).
+materiality:
+  margin_move_pp: 3.0
+  roce_move_pp: 5.0
+  days_move: 15
+  growth_move_pp: 10.0
+  price_move: 0.15
