@@ -231,6 +231,18 @@ def cmd_decide(a):
     return decide.run(a.key, a.run)
 
 
+@command("checkpoint", "Between stage groups: does a KILL or >= 2 RED already settle the verdict? (early stop)")(lambda p: (_key_run(p), p.add_argument("--full", action="store_true", help="never stop early")))
+def cmd_checkpoint(a):
+    from .analysis import decide
+    return decide.checkpoint(a.key, a.run, a.full)
+
+
+@command("pack", "Write a compact input pack for one stage: its metrics, flags, catalogue rows and the relevant AR pages")(lambda p: (_key_run(p), p.add_argument("stage"), p.add_argument("--max-chars", type=int, help="size cap (default 60000; 90000 for P2.2 and P3.1)")))
+def cmd_pack(a):
+    from .extract import pack
+    return pack.build(a.key, a.stage, a.run, a.max_chars)
+
+
 @command("report", "Render report.md from data and cards, and update the registry")(_key_run)
 def cmd_report(a):
     from .ops import registry

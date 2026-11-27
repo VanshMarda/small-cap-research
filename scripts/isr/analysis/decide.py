@@ -43,7 +43,7 @@ def collect_flags(rd: Path, cards: dict) -> list[dict]:
 
 
 def decide(rd: Path, cards: dict, validations: dict, manifest: dict, metrics: dict, valuation: dict | None,
-           gate: dict | None, th: dict, policy: dict) -> dict:
+           gate: dict | None, th: dict, policy: dict, early: dict | None = None) -> dict:
     G, verdict, cap, reasons = [], None, "BUY", []
     sm = (metrics or {}).get("summary", {})
 
@@ -73,6 +73,15 @@ def decide(rd: Path, cards: dict, validations: dict, manifest: dict, metrics: di
         G.append(_gate("G1 data sufficiency", "minimum documents and critical cards", "PASS" if not missing else "SKIPPED", missing or None))
         G.append(_gate("G2 kill flags", "any KILL flag => AVOID", "FAIL", [f"{f['id']} ({f['card']}): {f['check']}" for f in kills]))
         return _finish("AVOID", None, G, flags, reasons + [f"KILL: {f['check']}" for f in kills], valuation, sm, policy)
+    reds = [f for f in flags if f["severity"] == "RED" and not f.get("resolved")]
+    if missing and early and len(reds) >= 2:
+        # Early stop (see checkpoint): later stages can only add flags or downgrade, so PASS is final.
+        G.append(_gate("G1 data sufficiency", "minimum documents and critical cards", "SKIPPED", {"early_stop": early.get("skipped")}))
+        G.append(_gate("G2 kill flags", "any KILL flag => AVOID", "PASS"))
+        G.append(_gate("G3 red flags", ">=2 unresolved RED => PASS", "FAIL", [f"{f['id']}: {f['check']}" for f in reds]))
+        res = _finish("PASS", None, G, flags, [f"RED: {f['check']}" for f in reds], valuation, sm, policy)
+        res["early_stop"] = early
+        return res
     if missing:
         G.append(_gate("G1 data sufficiency", "minimum documents and critical cards", "FAIL", missing))
         return _finish("INSUFFICIENT DATA", None, G, flags, ["Collect: " + "; ".join(missing)], valuation, sm, policy)
@@ -80,7 +89,6 @@ def decide(rd: Path, cards: dict, validations: dict, manifest: dict, metrics: di
     G.append(_gate("G2 kill flags", "any KILL flag => AVOID", "PASS"))
 
     # G3 red flags (a resolved RED counts as AMBER, never disappears)
-    reds = [f for f in flags if f["severity"] == "RED" and not f.get("resolved")]
     if len(reds) >= 2:
         G.append(_gate("G3 red flags", ">=2 unresolved RED => PASS", "FAIL", [f"{f['id']}: {f['check']}" for f in reds]))
         return _finish("PASS", None, G, flags, [f"RED: {f['check']}" for f in reds], valuation, sm, policy)
@@ -228,9 +236,48 @@ def run(key: str, run_id: str | None = None) -> dict:
             validations[st] = read_json(rd / "cards" / f"{st}.validation.json", {})
     res = decide(rd, {k: v for k, v in cards.items() if k != "P6.1"}, validations, read_json(rd / "data" / "manifest.json", {}),
                  read_json(rd / "data" / "metrics.json", {}), read_json(rd / "data" / "valuation.json"), read_json(rd / "data" / "gate.json"),
-                 config.load("thresholds"), config.load("policy"))
+                 config.load("thresholds"), config.load("policy"), read_json(rd / "data" / "early_stop.json"))
     res = apply_downgrade(res, cards.get("P6.1"))
     res.update({"company": key, "run_id": rd.name, "decided_at": dt.datetime.now().isoformat(timespec="seconds"),
                 "framework_version": config.framework_version(), "config_hash": config.config_hash()})
     write_json(rd / "data" / "decision.json", res)
-    return {k: res.get(k) for k in ("verdict", "conviction", "position_band", "reasons", "entry_price_for_hurdle", "flag_counts", "downgraded_from", "rejected_upgrade")}
+    return {k: res.get(k) for k in ("verdict", "conviction", "position_band", "reasons", "entry_price_for_hurdle", "flag_counts", "downgraded_from", "rejected_upgrade", "early_stop")}
+
+
+def checkpoint(key: str, run_id: str | None = None, full: bool = False) -> dict:
+    """Between stage groups: can the verdict already be settled, so the remaining stages are skipped?
+
+    - any KILL (scripted or in a validated card) -> stop: AVOID
+    - >= 2 unresolved RED after P2.2 and P2.3 had the chance to resolve them -> run P3.1 alone
+      (the only remaining source of a KILL that would turn PASS into AVOID), then stop: PASS
+    Later stages can only add flags or downgrade, so a stop never hides a better verdict.
+    """
+    rd = paths.run_dir(key, run_id)
+    cards, validations = {}, {}
+    for st in STAGES:
+        c = read_json(rd / "cards" / f"{st}.json")
+        v = read_json(rd / "cards" / f"{st}.validation.json", {}) or {}
+        if c and v.get("ok"):
+            cards[st], validations[st] = c, v
+    flags = collect_flags(rd, cards)
+    kills = [f"{f['id']} ({f.get('card')})" for f in flags if f["severity"] == "KILL"]
+    reds = [f"{f['id']} ({f.get('card')})" for f in flags if f["severity"] == "RED" and not f.get("resolved")]
+    done = sorted(cards)
+    skipped = [s for s in STAGES if s not in cards]
+    out = {"stages_done": done, "kills": kills, "unresolved_red": reds, "stop": False, "next": "continue with the next group"}
+    if full:
+        out["next"] = "full run requested: continue with the next group"
+        return out
+    if kills:
+        out.update(stop=True, verdict="AVOID", next="go to Stage 6 (isr decide)")
+    elif len(reds) >= 2 and {"P2.2", "P2.3"} <= set(cards):
+        if "P3.1" in cards:
+            out.update(stop=True, verdict="PASS", next="go to Stage 6 (isr decide)")
+        else:
+            out["next"] = "run P3.1 alone (governance KILL check), then run isr checkpoint again"
+    if out["stop"]:
+        write_json(rd / "data" / "early_stop.json", {"verdict": out["verdict"], "kills": kills, "unresolved_red": reds,
+                                                     "skipped": skipped, "at": dt.datetime.now().isoformat(timespec="seconds")})
+    else:
+        (rd / "data" / "early_stop.json").unlink(missing_ok=True)
+    return out

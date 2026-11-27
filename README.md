@@ -14,6 +14,9 @@ and returns an evidence-backed **BUY / WATCHLIST / PASS / AVOID** verdict.
   pre-mortem); the model can only downgrade.
 - **Guards against hallucination**: every claim cites a page or a computed number; quotes are
   fuzzy-matched against the page; numbers are re-checked against the computed values.
+- **Token economy**: early stop when gates already settle the verdict (`--full` to override),
+  compact per-stage input packs (`isr pack`), Sonnet for mechanical stages and Opus for judgment
+  (`config/models.yaml`), and a Chrome layer that reads links rather than whole pages.
 - Quarterly `review`, `compare`, `triage`, `status`, and point-in-time `backtest` modes.
 
 Version 1 covers non-financial companies; banks, NBFCs, insurers and other financials stop at the

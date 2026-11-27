@@ -46,6 +46,11 @@ SECTIONS: list[tuple[str, str, bool]] = [
 ]
 
 
+def is_toc(cand: dict) -> bool:
+    """The match comes from a table of contents (several bare page numbers around the heading)."""
+    return len(re.findall(r"(?<![\d,.])\d{1,3}(?![\d,.%])", cand.get("match", ""))) >= 3
+
+
 def map_sections(key: str, doc_id: str, max_candidates: int = 4) -> dict:
     n = doc_pages(key, doc_id)
     found: dict[str, list[dict]] = {}
@@ -63,6 +68,8 @@ def map_sections(key: str, doc_id: str, max_candidates: int = 4) -> dict:
                 found.setdefault(name, []).append({"page": page, "match": line, "top": top})
     out = {}
     for name, cands in found.items():
+        # a contents page lists the heading next to page numbers: keep it, but last
+        cands.sort(key=lambda c: is_toc(c))
         # statements: the real statement page has many numbers; prefer those
         if name.startswith(("bs_", "pl_", "cf_")):
             cands.sort(key=lambda c: -len(re.findall(r"\d[\d,]{3,}", read_page(key, doc_id, c["page"]))))

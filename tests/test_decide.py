@@ -111,3 +111,55 @@ def test_growth_fades_to_terminal():
     assert g[6] == pytest.approx(0.10)       # year 7 = 3 + 4 fade years
     assert g[9] == pytest.approx(0.10)
     assert g[3] == pytest.approx(0.25 - 0.15 / 4)
+
+
+RED = lambda i: {"id": i, "severity": "RED", "check": i, "value": None}  # noqa: E731
+
+
+def test_early_stop_pass_on_two_reds_without_later_cards(tmp_path):
+    (tmp_path / "data").mkdir()
+    partial = {"P2.2": {"flags": [RED("F-CFO-EBITDA"), RED("F-OTHER-INC")], "payload": {}},
+               "P2.3": {"flags": [], "payload": {}}, "P3.1": {"flags": [], "payload": {}}}
+    v = {k: OKV for k in partial}
+    early = {"verdict": "PASS", "skipped": ["P3.2", "P5.3"]}
+    r = decide.decide(tmp_path, partial, v, {}, metrics(), None, None, TH, POL, early)
+    assert r["verdict"] == "PASS" and r["early_stop"] == early
+    # without the early-stop record the same partial run is INSUFFICIENT DATA, never a better verdict
+    assert decide.decide(tmp_path, partial, v, {}, metrics(), None, None, TH, POL)["verdict"] == "INSUFFICIENT DATA"
+
+
+def test_early_stop_record_cannot_rescue_one_red(tmp_path):
+    (tmp_path / "data").mkdir()
+    partial = {"P2.2": {"flags": [RED("F-CFO-EBITDA")], "payload": {}}}
+    r = decide.decide(tmp_path, partial, {"P2.2": OKV}, {}, metrics(), None, None, TH, POL, {"skipped": []})
+    assert r["verdict"] == "INSUFFICIENT DATA"
+
+
+def _run_with(tmp_path, monkeypatch, stage_flags):
+    from isr import paths
+    rd = tmp_path / "run"
+    (rd / "data").mkdir(parents=True)
+    (rd / "cards").mkdir()
+    for st, fl in stage_flags.items():
+        (rd / "cards" / f"{st}.json").write_text(json.dumps({"flags": fl, "payload": {}}))
+        (rd / "cards" / f"{st}.validation.json").write_text(json.dumps({"ok": True}))
+    monkeypatch.setattr(paths, "run_dir", lambda key, run_id=None: rd)
+    return rd
+
+
+def test_checkpoint_asks_for_governance_before_pass(tmp_path, monkeypatch):
+    rd = _run_with(tmp_path, monkeypatch, {"P2.2": [RED("F-CFO-EBITDA")], "P2.3": [RED("B-LEVERAGE")]})
+    c = decide.checkpoint("X")
+    assert not c["stop"] and "P3.1" in c["next"]
+    (rd / "cards" / "P3.1.json").write_text(json.dumps({"flags": [], "payload": {}}))
+    (rd / "cards" / "P3.1.validation.json").write_text(json.dumps({"ok": True}))
+    c = decide.checkpoint("X")
+    assert c["stop"] and c["verdict"] == "PASS" and (rd / "data" / "early_stop.json").exists()
+    assert not decide.checkpoint("X", full=True)["stop"]
+
+
+def test_checkpoint_kill_stops_and_clean_run_continues(tmp_path, monkeypatch):
+    _run_with(tmp_path, monkeypatch, {"P2.2": [{"id": "A-OPINION", "severity": "KILL", "check": "qualified"}]})
+    assert decide.checkpoint("X")["verdict"] == "AVOID"
+    rd = _run_with(tmp_path / "b", monkeypatch, {"P2.2": [], "P2.3": [RED("B-LEVERAGE")]})
+    assert not decide.checkpoint("X")["stop"] and not (rd / "data" / "early_stop.json").exists()

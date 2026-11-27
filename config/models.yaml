@@ -1,0 +1,22 @@
+# Which model each subagent runs on (Agent tool `model`). Judgment stages stay on Opus; stages
+# that mostly transcribe, summarise or read computed numbers run on Sonnet. The validator checks
+# every card the same way whatever model wrote it (citations, numbers, quotes).
+# To run everything on Opus (e.g. if a calibration replay shows drift): set default_all: opus.
+default_all: null
+stages:
+  chrome_collect: sonnet   # finds filing links in Chrome; page dumps stay out of the orchestrator
+  P0.5: sonnet             # transcription; isr reconcile checks the accounting identities
+  P1.1: sonnet
+  P1.2: sonnet
+  P2.1: sonnet             # interprets computed returns
+  P2.2: opus               # forensics
+  P2.3: opus               # capital allocation, related-party acquisitions
+  P3.1: opus               # governance and integrity
+  P3.2: opus               # say-do judgement
+  P3.3: opus               # evasive-answer coding
+  P4.1: sonnet             # peer selection, isr peers
+  P4.2: sonnet             # gathers moat evidence; P4.3 rates it
+  P4.3: opus
+  P5.1: opus
+  P5.2: opus
+  P5.3: opus

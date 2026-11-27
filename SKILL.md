@@ -10,7 +10,7 @@ description: >-
   status. Use when the user asks to research, analyse, evaluate, screen or review an Indian stock
   (NSE/BSE name or ticker), asks "should I buy X", "is X a good small cap", "quarterly review of
   X", "compare X and Y", or invokes /india-smallcap-research.
-argument-hint: "<company name or ticker> | review <ticker>|--all | compare <t1> <t2> ... | triage <ticker> | status"
+argument-hint: "<company name or ticker> [--full] | review <ticker>|--all | compare <t1> <t2> ... | triage <ticker> | status"
 ---
 
 # India small-cap research
@@ -58,6 +58,7 @@ isr() { uv run --quiet ~/.claude/skills/india-smallcap-research/scripts/isr.py "
 | `triage <ticker>` | cheap screen | `modules/triage.md` |
 | `status` | registry and due reviews | `isr status` |
 | `... --as-of YYYY-MM-DD` | point-in-time run (backtests) | pass `--as-of` to `isr new-run` |
+| `... --full` | no early stop: every stage runs | pass `--full` to `isr checkpoint` |
 
 ## Research mode
 
@@ -68,7 +69,9 @@ isr() { uv run --quiet ~/.claude/skills/india-smallcap-research/scripts/isr.py "
    Show any `warnings` (e.g. above the small-cap ceiling) and continue.
 3. `isr collect KEY` (Screener data, company website, downloads; several minutes).
 4. `isr coverage KEY`. If types are missing, documents are blocked, or pages `needs_browser`:
-   run the **Chrome layer** yourself (`modules/browser-collect.md`), then `isr add-urls`. If calls
+   run the **Chrome layer** in a subagent (model from `config/models.yaml → chrome_collect`; prompt:
+   follow `modules/browser-collect.md` for KEY and the listed gaps, reply with the count of URLs
+   written), then `isr add-urls`. Page text never enters your own context. If calls
    are not held or debt is unrated, record it with `isr note-flag` and the evidence.
 5. If coverage is still insufficient: tell the user exactly what to drop into the inbox
    (`isr paths KEY`), and continue with what exists; the decision will say INSUFFICIENT DATA if a
@@ -79,17 +82,28 @@ isr() { uv run --quiet ~/.claude/skills/india-smallcap-research/scripts/isr.py "
    on Screener data alone and note it.
 
 ### Stages 1–5: analysis (one subagent per stage)
-Spawn each worker with the prompt in `modules/_stage-worker-brief.md` (fill in the fields).
-Stages in the same group go in **one message** so they run in parallel.
+Before spawning a worker, run `isr pack KEY <stage>` (writes `packs/<stage>.md`: the stage's
+metrics, scripted flags, catalogue rows and the relevant annual-report pages). Spawn each worker
+with the prompt in `modules/_stage-worker-brief.md` (fill in the fields) and the **model from
+`config/models.yaml`** (`default_all`, if set, overrides every stage). Stages in the same group go
+in **one message** so they run in parallel. Read only the worker's short reply; do not open its
+card yourself except where a stage says you write it.
+
+**Early stop** (saves the later stages when the verdict is already settled). After each group,
+run `isr checkpoint KEY`. If `stop` is true, go straight to Stage 6. If `next` says to run P3.1
+alone, do that, then `isr checkpoint` again. A stop happens only on a KILL (AVOID) or on 2+
+unresolved RED after P2.2, P2.3 and P3.1 (PASS); later stages can only add flags or downgrade,
+so they could never have raised it. If the user asked for `--full`, pass `--full` to every
+checkpoint and run all stages.
 
 | Group | Stages (module) | Needs cards |
 |---|---|---|
 | A | P1.1 `P1.1-industry.md` ‖ P1.2 `P1.2-business.md` ‖ P2.2 `P2.2-forensic.md` (forensics first: a KILL here ends the run early) | none |
 | B | P2.1 `P2.1-returns.md` ‖ P2.3 `P2.3-balance-sheet.md` | P1.2 |
-| — | **Checkpoint**: any unresolved KILL in P2.x or `forensics.json` → go to Stage 6 now | |
+| — | **`isr checkpoint KEY`** (after A: a KILL stops; after B: 2+ RED → P3.1 alone, then stop) | |
 | C | P3.1 `P3.1-governance.md` ‖ P3.2 `P3.2-say-do.md` ‖ P3.3 `P3.3-transcripts.md` | P1.2, P2.2, P2.3 |
 | C2 | P3.4 `P3.4-management-scorecard.md` (cards only: you may write it yourself) | P3.1–P3.3, P2.3 |
-| — | **Checkpoint**: any KILL (e.g. integrity DISQUALIFIED) → go to Stage 6 now | |
+| — | **`isr checkpoint KEY`** (KILL, or 2+ RED now including governance → Stage 6) | |
 | D | P4.1 `P4.1-peers.md` (the worker picks peers and runs `isr peers KEY <slugs>`) → P4.2 `P4.2-moat-evidence.md` → P4.3 `P4.3-moat-rating.md` (in order) | P1.1, P2.1 |
 | E | P5.1 `P5.1-risk-premortem.md` → P5.2 `P5.2-growth-scenarios.md` (writes `assumptions.json`, runs `isr project`) → `isr valuation KEY` → P5.3 `P5.3-valuation.md` | all earlier |
 
@@ -98,7 +112,8 @@ send the errors back to the same worker once. If it still fails, mark the stage 
 notes and continue: a degraded critical stage (P2.2, P3.1, P5.3) makes the decision INSUFFICIENT DATA.
 
 ### Stage 6: decision and report
-1. `isr decide KEY` (gates G0–G7 in code).
+1. `isr decide KEY` (gates G0–G7 in code; after an early stop it decides from the stages that ran
+   and the report says which were skipped).
 2. P6.1 (`modules/P6.1-decision.md`, cards only: you may write it yourself): reasons, optional
    downgrade, what would change the view, monitoring KPIs. `isr validate-card KEY P6.1`.
 3. `isr decide KEY` again (applies a downgrade; upgrades are rejected), then `isr report KEY`
@@ -107,7 +122,7 @@ notes and continue: a degraded critical stage (P2.2, P3.1, P5.3) makes the decis
 ### Final reply to the user (short)
 - Verdict (and conviction or entry price), price at decision, base / bear 5-year return, the
   2–4 reasons from the gate table, the biggest open risk, the next review date.
-- Anything skipped, degraded or missing, plainly.
+- Anything skipped, degraded or missing, plainly (including stages skipped by an early stop).
 - The path to `report.md`.
 
 ## Decision gates (summary; details in `scripts/isr/analysis/decide.py`)
@@ -125,4 +140,4 @@ your hurdle, drawdown limit and position bands: `config/policy.yaml`.
   growth models, valuation method, rubrics, sector notes.
 - `scripts/isr.py` + `scripts/isr/`: collection, extraction, spine, metrics, forensics,
   projections, valuation, decision, validation, report, registry. Tests in `tests/`.
-- `config/`: thresholds, policy, sources, sector gate. `schemas/card.schema.json`: card envelope.
+- `config/`: thresholds, policy, sources, sector gate, models (subagent model per stage). `schemas/card.schema.json`: card envelope.

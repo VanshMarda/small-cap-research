@@ -90,6 +90,10 @@ def render(key: str, run_id: str | None = None) -> Path:
     if D.get("reasons"):
         L.append("**What the gates found**")
         L += [f"- {r}" for r in D["reasons"]]
+    if D.get("early_stop"):
+        es = D["early_stop"]
+        L.append(f"**Early stop.** The verdict was settled by gates before these stages ran: {', '.join(es.get('skipped') or [])}. "
+                 "Later stages can only add flags or downgrade, so they could not have raised it. Re-run with `--full` for the complete analysis.")
     if p61.get("change_my_mind"):
         L.append("**What would change this view**")
         L += [f"- {r}" for r in p61["change_my_mind"]]
