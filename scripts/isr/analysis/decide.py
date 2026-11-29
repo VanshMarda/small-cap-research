@@ -23,23 +23,38 @@ def _gate(name, rule, result, value=None, threshold=None, source=None):
     return {"gate": name, "rule": rule, "result": result, "value": value, "threshold": threshold, "source": source}
 
 
+SEVERITY = {"KILL": 3, "RED": 2, "AMBER": 1}
+
+
 def collect_flags(rd: Path, cards: dict) -> list[dict]:
-    flags, seen = [], set()
+    """One entry per flag id: the same flag raised by two cards (e.g. B-RPT-ACQ in P2.3 and P3.1)
+    is one problem, counted once. The most severe copy wins; it is resolved only if every copy is."""
+    by_id: dict = {}
+
+    def add(f, card, note=None):
+        fid = f.get("id") or f.get("check")
+        cur = by_id.get(fid)
+        if cur is None:
+            by_id[fid] = {**f, "card": card, "cards": [card]} | ({"note": note} if note else {})
+            return
+        if card not in cur["cards"]:
+            cur["cards"].append(card)
+        resolved = bool(cur.get("resolved")) and bool(f.get("resolved"))
+        if SEVERITY.get(f.get("severity"), 0) > SEVERITY.get(cur.get("severity"), 0):
+            by_id[fid] = {**f, "card": card, "cards": cur["cards"]}
+        by_id[fid]["resolved"] = resolved
+
     for st, c in cards.items():
         for f in c.get("flags", []):
-            k = (f.get("id"), st)
-            if k in seen:
-                continue
-            seen.add(k)
-            flags.append({**f, "card": st})
+            add(f, st)
     # scripted flags count even if a card failed to carry them
     for f in (read_json(rd / "data" / "forensics.json", {}) or {}).get("flags", []):
-        if (f["id"], f.get("card")) not in seen:
-            flags.append({**f, "card": f.get("card"), "note": (f.get("note") or "") + " [not carried into card]"})
+        if (f.get("id") or f.get("check")) not in by_id:
+            add(f, f.get("card"), (f.get("note") or "") + " [not carried into card]")
     for f in (read_json(rd / "data" / "projections.json", {}) or {}).get("flags", []):
-        if (f["id"], "P5.2") not in seen:
-            flags.append({**f, "card": "P5.2"})
-    return flags
+        if (f.get("id") or f.get("check")) not in by_id:
+            add(f, "P5.2")
+    return list(by_id.values())
 
 
 def decide(rd: Path, cards: dict, validations: dict, manifest: dict, metrics: dict, valuation: dict | None,
@@ -109,18 +124,28 @@ def decide(rd: Path, cards: dict, validations: dict, manifest: dict, metrics: di
     nd, ic = sm.get("net_debt_to_ebitda_latest"), sm.get("interest_cover_3y_min")
     integ = (p34.get("integrity") or {}).get("status")
     execs = (p34.get("execution") or {}).get("score")
+    # CONCERNS that rests on a governance RED already counted at G3 caps at WATCHLIST instead of
+    # failing Q4: one RED is penalised once. CONCERNS from anything else still fails Q4.
+    gov_reds = [f["id"] for f in reds if "P3.1" in f.get("cards", [f.get("card")])]
+    concerns_from_red = (integ == "CONCERNS" and bool(gov_reds)
+                         and not (p34.get("integrity") or {}).get("concerns_beyond_flags")
+                         and not ((cards.get("P3.1") or {}).get("payload") or {}).get("concerns_beyond_flags"))
     checks = [
         ("Q1 moat", (moat or 0) >= q["moat_min_score"] and len(proven) >= 1, {"moat_score": moat, "proven_sources": len(proven)}, f">= {q['moat_min_score']} with a proven source", "C:P4.3"),
         ("Q2 returns", roce5 is not None and (roce5 >= q["roce_5y_avg_min"] or (roce5 >= roce_alt and (inc3 or 0) >= q["incremental_roce_3y_alt_min"])),
          {"roce_5y_avg": roce5, "incremental_roce_3y": inc3}, f"ROCE >= {q['roce_5y_avg_min']:.0%} (or >= {roce_alt:.0%} with incremental >= {q['incremental_roce_3y_alt_min']:.0%})", "S:metrics.roce_pretax_5y_avg"),
         ("Q3 cash conversion", (sm.get("cfo_to_ebitda_5y") or 0) >= q["cfo_to_ebitda_5y_min"], sm.get("cfo_to_ebitda_5y"), f">= {q['cfo_to_ebitda_5y_min']:.0%}", "S:metrics.cfo_to_ebitda_5y"),
-        ("Q4 management", integ == "CLEAR" and (execs or 0) >= th["management"]["execution_quality_min"], {"integrity": integ, "execution": execs}, "Integrity CLEAR, Execution >= 3", "C:P3.4"),
+        ("Q4 management", (integ == "CLEAR" or concerns_from_red) and (execs or 0) >= th["management"]["execution_quality_min"], {"integrity": integ, "execution": execs, "concerns_from_red": gov_reds if concerns_from_red else None}, "Integrity CLEAR (CONCERNS from a G3-counted RED caps at WATCHLIST), Execution >= 3", "C:P3.4"),
         ("Q5 balance sheet", (nd is None or nd <= q["net_debt_to_ebitda_max"]) and (ic is None or ic >= q["interest_cover_min"] or (nd is not None and nd <= 0)),
          {"net_debt_to_ebitda": nd, "interest_cover_3y_min": ic}, f"ND/EBITDA <= {q['net_debt_to_ebitda_max']}x and cover >= {q['interest_cover_min']}x", "S:metrics.net_debt_to_ebitda_latest"),
     ]
     failed = []
     for name, ok, val, rule, src in checks:
-        G.append(_gate(f"G4 {name}", rule, "PASS" if ok else "FAIL", val, source=src))
+        capped = ok and name == "Q4 management" and concerns_from_red
+        G.append(_gate(f"G4 {name}", rule, "CAP" if capped else ("PASS" if ok else "FAIL"), val, source=src))
+        if capped:
+            cap = "WATCHLIST"
+            reasons.append(f"Integrity CONCERNS from {', '.join(gov_reds)} (already counted at G3): capped at WATCHLIST")
         if not ok:
             failed.append(name)
     if failed:
@@ -140,7 +165,7 @@ def decide(rd: Path, cards: dict, validations: dict, manifest: dict, metrics: di
     price_checks = [
         ("V1 base return", base_r is not None and base_r >= h, base_r, f">= hurdle {h:.0%}"),
         ("V2 bear drawdown", bear is not None and bear >= -policy["bear_drawdown_max_3y"], bear, f">= -{policy['bear_drawdown_max_3y']:.0%} over 3y"),
-        ("V3 weighted return & skew", pw is not None and pw >= h and ud is not None and ud >= policy["upside_downside_min"], {"prob_weighted": pw, "upside_downside": ud}, f">= {h:.0%} and >= {policy['upside_downside_min']}x"),
+        ("V3 weighted return & skew", pw is not None and pw >= policy.get("weighted_return_min", h) and ud is not None and ud >= policy["upside_downside_min"], {"prob_weighted": pw, "upside_downside": ud}, f">= {policy.get('weighted_return_min', h):.0%} and >= {policy['upside_downside_min']}x"),
         ("V4 liquidity", dte is None or dte <= policy["liquidity"]["max_exit_days"], dte, f"exit in <= {policy['liquidity']['max_exit_days']} days at {policy['liquidity']['adtv_participation']:.0%} of ADTV"),
     ]
     pfail = []
@@ -188,7 +213,7 @@ def _info_gates(cards, valuation, policy):
     for name, ok, val, rule in (
         ("V1 base return", base_r is not None and base_r >= h, base_r, f">= hurdle {h:.0%}"),
         ("V2 bear drawdown", bear is not None and bear >= -policy["bear_drawdown_max_3y"], bear, f">= -{policy['bear_drawdown_max_3y']:.0%} over 3y"),
-        ("V3 weighted return & skew", pw is not None and pw >= h and ud is not None and ud >= policy["upside_downside_min"], {"prob_weighted": pw, "upside_downside": ud}, f">= {h:.0%} and >= {policy['upside_downside_min']}x"),
+        ("V3 weighted return & skew", pw is not None and pw >= policy.get("weighted_return_min", h) and ud is not None and ud >= policy["upside_downside_min"], {"prob_weighted": pw, "upside_downside": ud}, f">= {policy.get('weighted_return_min', h):.0%} and >= {policy['upside_downside_min']}x"),
     ):
         out.append(_gate(f"G5 {name} (info)", rule, "INFO-PASS" if ok else "INFO-FAIL", val, source="S:valuation"))
     visible = [fp.get("path", "")[:80] for fp in (cards.get("P5.1") or {}).get("payload", {}).get("failure_paths", []) if fp.get("visible_now")]
@@ -207,7 +232,7 @@ def _finish(verdict, conviction, gates, flags, reasons, valuation, sm, policy):
         "entry_price_for_hurdle": (valuation or {}).get("entry_price_for_hurdle"),
         "price_at_decision": (valuation or {}).get("price") or sm.get("market", {}).get("price"),
         "flag_counts": {s: sum(1 for f in flags if f["severity"] == s and not f.get("resolved")) for s in ("KILL", "RED", "AMBER")},
-        "flags": [{k: f.get(k) for k in ("id", "severity", "card", "check", "value", "resolved", "resolution")} for f in flags],
+        "flags": [{k: f.get(k) for k in ("id", "severity", "card", "cards", "check", "value", "resolved", "resolution")} for f in flags],
     }
 
 

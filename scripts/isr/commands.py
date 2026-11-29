@@ -128,10 +128,15 @@ def cmd_docs(a):
 # ------------------------------------------------------------------ reading
 
 
-@command("search", "Search document pages (terms ANDed; \"phrases\"; re:regex)")(lambda p: (_key(p), p.add_argument("query"), p.add_argument("--type", action="append"), p.add_argument("--doc", action="append"), p.add_argument("--any", action="store_true"), p.add_argument("--limit", type=int, default=20)))
+@command("search", "Search document pages (terms ANDed; \"phrases\"; re:regex). Several queries in one call: --q '...' --q '...'")(lambda p: (_key(p), p.add_argument("query", nargs="?"), p.add_argument("--q", action="append", default=[], help="another query (repeatable)"), p.add_argument("--type", action="append"), p.add_argument("--doc", action="append"), p.add_argument("--any", action="store_true"), p.add_argument("--limit", type=int, default=8, help="hits per query (default 8)"), p.add_argument("--context", type=int, default=150, help="characters each side of the match")))
 def cmd_search(a):
     from .extract import search
-    return {"hits": search.search(a.key, a.query, a.type, a.doc, a.any, a.limit)}
+    queries = ([a.query] if a.query else []) + a.q
+    out = {}
+    for q in queries:
+        hits = search.search(a.key, q, a.type, a.doc, a.any, a.limit, a.context)
+        out[q] = [[f"D:{h['doc_id']}#p{h['page']}", h["snippet"]] for h in hits]
+    return {"hits": out[queries[0]]} if len(queries) == 1 else {"hits": out}
 
 
 @command("sections", "Map annual-report sections to pages")(lambda p: (_key(p), p.add_argument("doc_id")))
@@ -140,11 +145,32 @@ def cmd_sections(a):
     return sections.map_sections(a.key, a.doc_id)
 
 
-@command("page", "Print one page's text (path also returned for the Read tool)")(lambda p: (_key(p), p.add_argument("doc_id"), p.add_argument("page", type=int)))
+def _tidy(text: str) -> str:
+    """Layout text minus padding: leading indents and runs of 3+ spaces (column gaps stay as two
+    spaces). About 40% smaller; quotes still match, since the validator compares on collapsed
+    whitespace."""
+    import re
+    text = re.sub(r"(?m)^[ \t]+", "", text)
+    text = re.sub(r"[ \t]{3,}", "  ", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _page_list(spec: str) -> list[int]:
+    pages = []
+    for part in spec.split(","):
+        lo, _, hi = part.strip().partition("-")
+        pages += list(range(int(lo), int(hi or lo) + 1))
+    return pages
+
+
+@command("page", "Print pages' text (padding removed): one page (12), a list (12,13,40) or a range (12-14)")(lambda p: (_key(p), p.add_argument("doc_id"), p.add_argument("page")))
 def cmd_page(a):
     from .extract import pdf_pages
-    f = paths.docs_dir(a.key) / "text" / a.doc_id / f"page_{a.page:04d}.txt"
-    return {"path": str(f), "text": pdf_pages.read_page(a.key, a.doc_id, a.page)}
+    pages = _page_list(a.page)
+    if len(pages) == 1:
+        return {"cite": f"D:{a.doc_id}#p{pages[0]}", "text": _tidy(pdf_pages.read_page(a.key, a.doc_id, pages[0]))}
+    return {"pages": {f"D:{a.doc_id}#p{n}": _tidy(pdf_pages.read_page(a.key, a.doc_id, n)) for n in pages[:12]},
+            **({"note": "only the first 12 pages returned"} if len(pages) > 12 else {})}
 
 
 # ------------------------------------------------------------------ status
@@ -207,7 +233,24 @@ def cmd_card_template(a):
            "key_metrics": [], "findings": [], "flags": scripted, "score": None, "unexplained": [], "data_gaps": [],
            "confidence": {"level": "MEDIUM", "reason": ""},
            "payload": {k: None for k in validate.REQUIRED_PAYLOAD.get(a.stage, [])}}
-    return {"template": tpl, "write_to": str(rd / "cards" / f"{a.stage}.json")}
+    # A worked example of each list item, so workers never need to read the schema or validator.
+    example = {
+        "key_metrics": [{"name": "cfo_to_ebitda_5y", "value": "<copy exactly from metrics.json>", "unit": "ratio", "period": "FY22-FY26", "source": "S:metrics.cfo_to_ebitda_5y"}],
+        "findings": [
+            {"id": "f1", "type": "FACT", "text": "Debtor days rose from 65 (FY23) to 98 (FY26).", "citations": ["S:metrics.per_year.debtor_days.FY26"]},
+            {"id": "f2", "type": "CLAIM", "text": "Management guides 20% revenue growth for FY27.", "quote": "<verbatim text from the page>", "citations": ["D:TR-Q2FY27#p5"]},
+            {"id": "f3", "type": "INFERENCE", "text": "Growth guidance needs the new plant at 60% utilisation.", "citations": ["C:P1.2#f4", "D:PPT-Q2FY27#p13"]}],
+        "flags": [{"id": "G-PLEDGE", "severity": "AMBER", "check": "Promoter pledge above 0%", "value": 0.04, "threshold_key": "governance.pledge_pct_of_promoter",
+                   "citations": ["D:SHP-Q2FY27#p3"], "resolved": False, "source": "worker"}],
+        "data_gaps": [{"item": "segment capital employed", "searched": ["isr search KEY 'segment assets' --type annual_report", "AR-FY26 segment_note"]}],
+        "score": {"value": 3, "rubric_row": "<copy the rubric row you matched>"},
+        "enums": {"finding.type": ["FACT", "CLAIM", "INFERENCE"], "flag.severity": ["KILL", "RED", "AMBER"], "confidence.level": ["HIGH", "MEDIUM", "LOW"],
+                  "basis.statements": ["consolidated", "standalone", "n/a"]},
+        "rules": ["every finding has >= 1 citation; CLAIM cites a D: page", "a quote is verbatim from its cited D: page",
+                  "an S: key metric equals the computed value", "keep every scripted flag; resolve only with resolution + a D: citation",
+                  "payload keys listed in template.payload are required; shapes are in your module's Payload section"],
+    }
+    return {"template": tpl, "example": example, "write_to": str(rd / "cards" / f"{a.stage}.json")}
 
 
 # ------------------------------------------------------------------ future, price, decision
@@ -250,6 +293,33 @@ def cmd_report(a):
     out = render.render(a.key, a.run)
     row = registry.update(a.key, a.run)
     return {"report": str(out), "verdict": row.get("verdict"), "next_review": row.get("next_review")}
+
+
+# ------------------------------------------------------------------ orchestration (one call per step)
+
+
+@command("prep", "Stage 0 in one call: new run, sector gate, collection, coverage; returns what to spawn next")(lambda p: (_key(p), p.add_argument("--mode", default="research", choices=["research", "review", "triage", "backtest"]), p.add_argument("--as-of"), p.add_argument("--no-site", action="store_true")))
+def cmd_prep(a):
+    from .ops import flow
+    return flow.prep(a.key, a.mode, a.as_of, site=not a.no_site)
+
+
+@command("after", "Close a stage group: validate its cards, build P3.4 after group C, checkpoint, pack the next group")(lambda p: (_key_run(p), p.add_argument("group", help="P0.5, A, B, C, D1, D2, E1, E2 (or P3.1 when run alone)"), p.add_argument("--full", action="store_true", help="never stop early"), p.add_argument("--accept-degraded", action="store_true", help="record invalid cards as DEGRADED and continue")))
+def cmd_after(a):
+    from .ops import flow
+    return flow.after(a.key, a.group, a.run, a.full, a.accept_degraded)
+
+
+@command("scorecard", "Build and validate the P3.4 management scorecard from P3.1, P3.2, P3.3 and P2.3")(_key_run)
+def cmd_scorecard(a):
+    from .ops import flow
+    return flow.scorecard(a.key, a.run)
+
+
+@command("finish", "Stage 6: decide and draft P6.1; after you complete P6.1, run again to decide and write the report")(_key_run)
+def cmd_finish(a):
+    from .ops import flow
+    return flow.finish(a.key, a.run)
 
 
 # ------------------------------------------------------------------ operations

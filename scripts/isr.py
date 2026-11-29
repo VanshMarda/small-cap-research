@@ -46,7 +46,8 @@ def main(argv: list[str] | None = None) -> int:
         out, code = {"ok": False, "error": str(e.code)}, 1
     except Exception as e:  # report, never hide
         out, code = {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc(limit=4)}, 1
-    print(json.dumps(out, indent=2, ensure_ascii=False, default=str))
+    # compact: every byte printed here is read by the model, often many times over a run
+    print(json.dumps(out, ensure_ascii=False, default=str, separators=(",", ":")))
     return code
 
 

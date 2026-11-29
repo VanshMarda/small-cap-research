@@ -65,6 +65,57 @@ the filings at best cap the verdict; they rarely give a clean AVOID before the a
 regulator acts. That is why the price test and the WATCHLIST cap matter, and why the quarterly
 review treats an auditor resignation or a new KILL as an immediate exit.
 
+## Round 2 (2026-11-29, framework 0.3.0): bug fixes, no threshold changes
+
+Six live research runs had produced no BUY. Their gate tables showed verdicts pushed down by
+defects, not evidence. Fixed:
+1. **One flag, counted once.** The same flag id raised by two cards (B-RPT-ACQ in P2.3 and P3.1)
+   was counted as two RED, which gave PASS and an early stop. Flags now dedupe on id.
+2. **One governance RED, penalised once.** P3.1 sets integrity CONCERNS for one RED, and the
+   quality floor (Q4) then failed it again. CONCERNS that rests only on a RED counted at G3 now
+   caps at WATCHLIST. CONCERNS from anything else still fails Q4, so BUY stays impossible.
+3. **K-RISK does not restate gated metrics.** P5.1 RED flags for a high P/E or low incremental
+   ROCE repeated what G4/G5 test. The validator rejects K-RISK on a valuation (or
+   `gated_metric_only`) risk.
+4. **`visible_now` needs a crossed numeric trigger.** All four runs that reached P5.1 marked a
+   failure path visible from narrative alone (none had a numeric trigger), capping at WATCHLIST.
+5. **Peer P/E from chosen peers.** The base-case exit P/E used Screener's raw industry list
+   (micro-caps at 3.7-5.8x pulled eClerx's peer median to 15.9x). It now uses P4.1's peers
+   (eClerx: 20.6x); the fallback drops peers under 10% of the company's market cap.
+6. **Market data.** For standalone-only companies the price came from Screener's empty
+   consolidated page (Tips Music: hand-filled). Each run now takes price and ratios fresh from
+   the page it uses. TTM no longer sums the wrong periods for half-yearly reporters.
+
+**Live runs re-decided on the same cards** (P5.1 cards were written under the old rules):
+
+| Company | Before | After | What changed |
+|---|---|---|---|
+| eClerx | WATCHLIST | WATCHLIST | base exit P/E 15.9x → 17.8x, base 5y return 8.5% → 10.7%, entry ₹1,018 → ₹1,124; still below the 18% hurdle |
+| Tips Music | PASS | WATCHLIST | one RED (promoter selling) no longer also fails Q4 |
+| Fine Organic | PASS (early stop) | INSUFFICIENT DATA | one RED, not two: the early stop no longer applies; stages P3.4-P5.3 must be run |
+| Vinati Organics | AVOID | AVOID | KILL G-RPT-LOANS (promoter-group loans) unchanged |
+| Happy Forgings | PASS | PASS | K-RISK-r11 (valuation) now rejected; tax-search RED and moat 1 still fail it |
+| Freshara | INSUFFICIENT DATA | INSUFFICIENT DATA | 2 annual reports (recent listing) |
+
+**Scripted backtests** (same 9 cases, same dates): all 9 outcomes unchanged from Round 1
+(Gensol AVOID; Kwality, Brightcom PASS; Vakrangee, Manpasand WATCHLIST cap; Garware PROCEED;
+Ratnamani, Caplin, Shilchar PASS). No blow-up moved toward BUY. These runs exercise the scripted
+tier only (spine, metrics, forensic flags, Q2/Q3/Q5), so fixes 1-5 above, which act on cards and
+valuation, are tested by the live re-decisions and the unit tests instead.
+
+**Reading.** The fixes change labels (PASS → WATCHLIST, wrong early stops) but produce no BUY
+on these six: the companies that clear the quality floor (eClerx, Tips Music) fail the price
+test. The price test is strict by design: base return ≥ 18% *and* probability-weighted ≥ 18%,
+with the bear case at the 25th-percentile P/E and no re-rating in the base case, so the base case
+needs roughly 23%+. That is a policy choice for `config/policy.yaml`, deliberately not changed
+here.
+
+**Policy change (user decision, 2026-11-29).** V3 now asks the probability-weighted 5y return
+to clear `policy.weighted_return_min` = 14% (the cost of capital) instead of the 18% hurdle. The
+base case must still clear 18%, and the bear-drawdown and 2.5x skew limits are unchanged. With
+25% weight on a negative bear case, the old rule needed a base case of about 23%. Re-deciding the
+six live runs gives the same verdicts: none of them failed on V3 alone.
+
 ## Next round (suggested)
 - 10–20 random small caps per year (2016–2021) as of mid-year, to measure how often each flag fires
   on ordinary companies (base rates), and so how much a RED really means.

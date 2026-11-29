@@ -73,3 +73,20 @@ def test_resolving_without_document_fails(company):
     c = card(flags=[{"id": "F-INV-DAYS", "severity": "AMBER", "check": "x", "citations": ["S:metrics.roce_pretax_5y_avg"], "resolved": True, "resolution": "management says it is fine"}])
     res = run_validate(company, c)
     assert any("resolved without" in e for e in res["errors"])
+
+
+def test_p51_rules():
+    from isr.cards.validate import _check_p51
+    risks = [{"id": "r1", "category": "valuation"}, {"id": "r2", "category": "execution / capex", "gated_metric_only": True},
+             {"id": "r3", "category": "governance"}]
+    errs = []
+    _check_p51({"risks": risks, "failure_paths": []}, [{"id": f"K-RISK-r{i}"} for i in (1, 2, 3)], errs)
+    assert len(errs) == 2 and "G5" in errs[0] and "G4" in errs[1]
+    vague = {"id": "fp1", "visible_now": True, "current_reading": "ACV trending down (C:P3.2#f6)"}
+    errs = []
+    _check_p51({"risks": [], "failure_paths": [vague]}, [], errs)
+    assert errs and "numeric" in errs[0]
+    crossed = {**vague, "trigger": "ACV below USD 150 mn", "current_value": 143}
+    errs = []
+    _check_p51({"risks": [], "failure_paths": [crossed]}, [], errs)
+    assert errs == []

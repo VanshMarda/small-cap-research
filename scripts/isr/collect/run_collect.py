@@ -43,6 +43,14 @@ def pull_screener(key: str, rd: Path) -> dict:
             out["tables"][basis] = {"_error": str(e)}
     main = "consolidated" if out["tables"].get("consolidated") else "standalone"
     out["primary_basis"] = main
+    # Price and market cap as of this run (company.json keeps the ratios from the day the company
+    # was first resolved). The consolidated URL of a standalone-only company shows them empty.
+    for b in (main, "standalone", "consolidated"):
+        tr = screener.parse_top_ratios(screener._soup(pages[b])) if pages.get(b) else {}
+        if tr.get("current_price"):
+            ident = {**ident, "top_ratios": tr}
+            out["identity"] = ident
+            break
     out["documents"] = screener.parse_documents(pages.get(main) or pages.get("standalone") or "")
     out["schedules"] = screener.all_schedules(sid, consolidated=(main == "consolidated"))
     out["charts"] = {"price_volume_1y": _safe(lambda: screener.chart(sid, "Price-DMA50-DMA200-Volume", days=365, consolidated=(main == "consolidated")))}

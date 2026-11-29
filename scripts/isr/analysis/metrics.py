@@ -6,6 +6,8 @@ Output: data/metrics.json = {"per_year": {metric: {FY: value}}, "summary": {metr
 """
 from __future__ import annotations
 
+import re
+
 import statistics
 
 from .. import config, paths
@@ -75,6 +77,23 @@ def _capex(S, y):
     if nb is None or nb0 is None or dep is None:
         return None
     return max(0.0, nb - nb0 + dep + cw - cw0)
+
+
+def _qindex(p: str) -> int | None:
+    m = re.fullmatch(r"Q([1-4])FY(\d{2,4})", p)
+    return int(m.group(2)) * 4 + int(m.group(1)) if m else None
+
+
+def ttm_periods(periods: list[str]) -> list[str]:
+    """The periods that make up the last twelve months: four consecutive quarters, or for a
+    half-yearly reporter (Screener lists its halves as Q2 and Q4) two consecutive halves.
+    Anything else (a gap) gives no TTM rather than a sum of the wrong periods."""
+    qs = [(i, p) for p in periods if (i := _qindex(p)) is not None]
+    if len(qs) >= 4 and [i for i, _ in qs[-4:]] == list(range(qs[-4][0], qs[-4][0] + 4)):
+        return [p for _, p in qs[-4:]]
+    if len(qs) >= 2 and qs[-1][0] - qs[-2][0] == 2 and all(i % 4 in (2, 0) for i, _ in qs[-2:]):
+        return [p for _, p in qs[-2:]]
+    return []
 
 
 def compute(spine: dict) -> dict:
@@ -321,11 +340,11 @@ def compute(spine: dict) -> dict:
     # ---- TTM and market
     q = spine.get("quarters") or {}
     ql = q.get("lines") or {}
-    qp = [p for p in q.get("periods", []) if p.startswith("Q")][-4:]
+    qp = ttm_periods(q.get("periods", []))
     ttm = {}
     for k in ("revenue", "ebitda", "other_income", "interest", "depreciation", "pbt", "net_profit", "eps"):
         vals = [(ql.get(k) or {}).get(p) for p in qp]
-        if len(qp) == 4 and None not in vals:
+        if qp and None not in vals:
             ttm[k] = _r(sum(vals), 2)
     sm["ttm"] = {**ttm, "quarters": qp}
     mk = spine.get("market") or {}

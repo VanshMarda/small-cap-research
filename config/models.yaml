@@ -12,11 +12,12 @@ stages:
   P2.2: opus               # forensics
   P2.3: opus               # capital allocation, related-party acquisitions
   P3.1: opus               # governance and integrity
-  P3.2: opus               # say-do judgement
-  P3.3: opus               # evasive-answer coding
-  P4.1: sonnet             # peer selection, isr peers
-  P4.2: sonnet             # gathers moat evidence; P4.3 rates it
+  P3.2: opus               # say-do judgement      } one worker writes both cards (P3.2+P3.3):
+  P3.3: opus               # evasive-answer coding } same transcripts, read once
+  P4.1: sonnet             # peer selection, isr peers  } one worker (P4.1+P4.2)
+  P4.2: sonnet             # gathers moat evidence; P4.3 rates it independently
   P4.3: opus
   P5.1: opus
-  P5.2: opus
-  P5.3: opus
+  P5.2: opus               # } one worker (P5.2+P5.3): assumptions, isr project,
+  P5.3: opus               # } isr valuation, then the valuation card
+# A merged worker runs on the stronger of its two stages' models.

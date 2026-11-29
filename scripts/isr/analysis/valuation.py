@@ -1,7 +1,9 @@
 """P5.3: what the price implies and what each scenario returns per share, computed in code.
 
   entry       today's price, normalised EPS (from the P2.2 card when present), P/E, EV/EBITDA, FCF yield
-  exit P/E    base = min(today's, 10-year median, peer median) -- no re-rating in the base case
+  exit P/E    base = min(today's, 10-year median, peer median) -- no re-rating in the base case;
+              peer median from P4.1's chosen peers (data/peers.json), else Screener's list
+              without micro-caps
               bear = 25th percentile of the company's own 10-year P/E history
               bull = today's P/E
   returns     5- and 10-year annual return per share including dividends, per scenario;
@@ -44,7 +46,31 @@ def _quantile(xs: list[float], q: float) -> float | None:
     return xs[lo] + (xs[hi] - xs[lo]) * (k - lo)
 
 
-def compute(P: dict, M: dict, spine: dict, scr: dict, policy: dict, card_p22: dict | None) -> dict:
+def _pos(x):
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 else None
+
+
+def peer_median_pe(peers_json: dict | None, scr: dict, company: str | None, mcap: float | None) -> tuple[float | None, str | None]:
+    """Median P/E of the peers P4.1 chose (data/peers.json). Only without them, Screener's industry
+    list, minus the company itself and minus peers under 10% of its market cap: that list mixes in
+    micro-caps at 3-6x P/E, which would drag the base-case exit multiple down."""
+    chosen = [_pos(v.get("pe")) for k, v in (peers_json or {}).items() if k != company and isinstance(v, dict)]
+    chosen = [x for x in chosen if x]
+    if chosen:
+        return statistics.median(chosen), "S:peers"
+    rows = []
+    for p in scr.get("industry_peers") or []:
+        if p.get("slug") == company:
+            continue
+        cap = _pos(p.get("Mar Cap Rs.Cr."))
+        if mcap and cap is not None and cap < 0.10 * mcap:
+            continue
+        if _pos(p.get("P/E")):
+            rows.append(p["P/E"])
+    return (statistics.median(rows), "S:screener.industry_peers") if rows else (None, None)
+
+
+def compute(P: dict, M: dict, spine: dict, scr: dict, policy: dict, card_p22: dict | None, peers_json: dict | None = None) -> dict:
     sm = M["summary"]
     mk = sm.get("market", {})
     price, shares = mk.get("price"), mk.get("shares_cr")
@@ -52,8 +78,7 @@ def compute(P: dict, M: dict, spine: dict, scr: dict, policy: dict, card_p22: di
     pe_hist = [r[1] for r in (spine.get("charts", {}).get("pe") or {}).get("Price to Earning", []) if isinstance(r, list) and len(r) > 1]
     median_pe_series = (spine.get("charts", {}).get("pe") or {}).get("Median PE", [])
     median_pe = median_pe_series[-1][1] if median_pe_series and isinstance(median_pe_series[-1], list) else (statistics.median([x for x in pe_hist if x and x > 0]) if pe_hist else None)
-    peers = [p.get("P/E") for p in (scr.get("industry_peers") or []) if isinstance(p.get("P/E"), (int, float)) and p.get("P/E") > 0 and p.get("slug") != spine.get("company")]
-    peer_pe = statistics.median(peers) if peers else None
+    peer_pe, peer_src = peer_median_pe(peers_json, scr, spine.get("company"), mk.get("market_cap_cr"))
 
     ne = ((card_p22 or {}).get("payload") or {}).get("normalised_earnings") or {}
     pat_norm = ne.get("normalised_pat") if isinstance(ne, dict) else None
@@ -111,7 +136,7 @@ def compute(P: dict, M: dict, spine: dict, scr: dict, policy: dict, card_p22: di
     return {
         "price": price, "shares_cr": shares, "market_cap_cr": mk.get("market_cap_cr"),
         "eps_norm": round(eps_norm, 4) if eps_norm else None, "eps_norm_source": "C:P2.2" if pat_norm else "S:projections.base.eps_norm",
-        "pe_now_normalised": round(pe_now, 2) if pe_now else None, "pe_median_10y": median_pe, "pe_peer_median": round(peer_pe, 2) if peer_pe else None,
+        "pe_now_normalised": round(pe_now, 2) if pe_now else None, "pe_median_10y": median_pe, "pe_peer_median": round(peer_pe, 2) if peer_pe else None, "pe_peer_source": peer_src,
         "pe_25th_pct_10y": round(_quantile(pe_hist, 0.25), 2) if pe_hist else None,
         "ev_to_ebitda_ttm": mk.get("ev_to_ebitda_ttm"), "fcf_yield_5y_avg": mk.get("fcf_yield_5y_avg"), "price_to_book": mk.get("price_to_book"),
         "scenarios": out_sc, "probability_weighted_return_5y": round(pw, 4) if pw is not None else None,
@@ -132,6 +157,7 @@ def run(key: str, run_id: str | None = None) -> dict:
     if not P:
         raise SystemExit("projections.json missing; run `isr project` first")
     V = compute(P, read_json(rd / "data" / "metrics.json"), read_json(rd / "data" / "spine.json"),
-                read_json(rd / "data" / "screener.json", {}), config.load("policy"), read_json(rd / "cards" / "P2.2.json"))
+                read_json(rd / "data" / "screener.json", {}), config.load("policy"), read_json(rd / "cards" / "P2.2.json"),
+                read_json(rd / "data" / "peers.json", {}))
     write_json(rd / "data" / "valuation.json", V)
     return {k: V[k] for k in ("price", "pe_now_normalised", "probability_weighted_return_5y", "bear_change_3y", "upside_downside", "entry_price_for_hurdle")} | {"scenarios": V["scenarios"], "reverse_dcf": V["reverse_dcf"], "liquidity": V["liquidity"]}

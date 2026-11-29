@@ -56,7 +56,8 @@ def load_identity(slug: str, refresh: bool = False) -> dict:
         # the sector block, so identity and classification come from the standalone page.
         alt = screener.parse_identity(screener.company_page(slug, consolidated=False))
         for k, v in alt.items():
-            if v and (not ident.get(k) or k in ("classification", "market_codes")):
+            empty = isinstance(ident.get(k), dict) and not any(x not in (None, [None, None]) for x in ident[k].values())
+            if v and (not ident.get(k) or empty or k in ("classification", "market_codes")):
                 ident[k] = v
     ident.update({"key": key, "slug": slug, "screener_url": f"https://www.screener.in/company/{slug}/"})
     write_json(path, ident)

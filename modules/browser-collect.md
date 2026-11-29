@@ -11,7 +11,8 @@ it lists URLs and hands them to `isr add-urls`.
 
 ## Setup
 - This layer runs in its own subagent (see SKILL.md), so page text stays out of the main run.
-- Load all Chrome tools in one ToolSearch call:
+- The `isr-browser` subagent type already has the Chrome tools. Only if they are deferred, load
+  them all in one ToolSearch call:
   `select:mcp__claude-in-chrome__tabs_context_mcp,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__navigate,mcp__claude-in-chrome__computer,mcp__claude-in-chrome__javascript_tool,mcp__claude-in-chrome__get_page_text,mcp__claude-in-chrome__find,mcp__claude-in-chrome__read_page,mcp__claude-in-chrome__tabs_close_mcp`
 - **Only fetch what is missing.** Run `isr coverage KEY` and `isr docs KEY` first and browse only
   for the types and periods not already in the manifest (documents persist across runs).

@@ -236,6 +236,9 @@ def validate(key: str, stage: str, run_id: str | None = None) -> dict:
             if not f.get("resolution") or not any(c.startswith(("D:", "W:")) for c in rc):
                 errors.append(f"flag {f.get('id')} is marked resolved without a written resolution citing a document")
 
+    if stage == "P5.1":
+        _check_p51(card.get("payload") or {}, card.get("flags", []), errors)
+
     # 6/7. gaps and score
     for g in card.get("data_gaps", []):
         if not g.get("searched"):
@@ -255,6 +258,32 @@ def validate(key: str, stage: str, run_id: str | None = None) -> dict:
            "citations_checked": len(seen), "framework_version": config.framework_version()}
     write_json(rd / "cards" / f"{stage}.validation.json", res)
     return res
+
+
+def _check_p51(payload: dict, flags: list, errors: list) -> None:
+    """K-RISK flags may not restate what the gates already test (price, returns, cash conversion,
+    leverage: G4/G5), or the same problem is penalised twice. A failure path is `visible_now`
+    only when a numeric trigger has been crossed by a cited current value."""
+    risks = {r.get("id"): r for r in payload.get("risks", []) if isinstance(r, dict)}
+    for f in flags:
+        fid = str(f.get("id") or "")
+        if not fid.startswith("K-RISK-"):
+            continue
+        r = risks.get(fid[len("K-RISK-"):])
+        if r is None:
+            errors.append(f"flag {fid}: no risk with id '{fid[len('K-RISK-'):]}' in payload.risks")
+        elif "valuation" in str(r.get("category", "")).lower():
+            errors.append(f"flag {fid}: a valuation risk is tested by the price gate (G5); keep it in the register, not as a RED flag")
+        elif r.get("gated_metric_only"):
+            errors.append(f"flag {fid}: rests only on a metric the quality floor already tests (G4); keep it in the register, not as a RED flag")
+    for fp in payload.get("failure_paths", []):
+        if not isinstance(fp, dict) or not fp.get("visible_now"):
+            continue
+        trig, cur = fp.get("trigger"), fp.get("current_value")
+        if not (isinstance(trig, str) and re.search(r"\d", trig)) or _num(cur) is None:
+            errors.append(f"failure path {fp.get('id')}: visible_now needs a numeric `trigger` and the numeric `current_value` that crossed it")
+        elif not CITE.search(str(fp.get("current_reading", ""))):
+            errors.append(f"failure path {fp.get('id')}: visible_now needs a cited `current_reading`")
 
 
 def _quoted_items(obj):

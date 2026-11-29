@@ -115,3 +115,10 @@ def test_idle_cash_is_red_when_large():
     m["summary"].update({"cash_to_assets_latest": 0.12})
     ids = {f["id"]: f["severity"] for f in forensics.run_checks(m, config.load("thresholds"))}
     assert ids.get("F-CASH-YIELD") == "AMBER"
+
+
+def test_ttm_periods_quarterly_half_yearly_and_gaps():
+    from isr.analysis.metrics import ttm_periods
+    assert ttm_periods(["Q3FY26", "Q4FY26", "Q1FY27", "Q2FY27"]) == ["Q3FY26", "Q4FY26", "Q1FY27", "Q2FY27"]
+    assert ttm_periods(["Q2FY26", "Q4FY26", "Q2FY27"]) == ["Q4FY26", "Q2FY27"]       # half-yearly
+    assert ttm_periods(["Q2FY25", "Q4FY25", "Q2FY26", "Q2FY27"]) == []               # FRESHARA: a half missing

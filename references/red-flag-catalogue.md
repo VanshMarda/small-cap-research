@@ -68,4 +68,4 @@ Threshold values live in `config/thresholds.yaml` (key in brackets). "S" = scrip
 | G-BASERATE | Base 10y revenue CAGR > 20% (AMBER with a justification, RED without) | AMBER/RED |
 | G-GUIDANCE | Base case above credibility-adjusted guidance | AMBER |
 | V-SURVEILLANCE | Stock under ASM / GSM surveillance | AMBER |
-| K-RISK-* | High-probability permanent-loss risk from the risk register | RED |
+| K-RISK-* | High-probability permanent-loss risk from the risk register (not valuation, not a metric G4 already tests) | RED |

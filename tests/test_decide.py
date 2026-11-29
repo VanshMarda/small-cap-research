@@ -163,3 +163,54 @@ def test_checkpoint_kill_stops_and_clean_run_continues(tmp_path, monkeypatch):
     assert decide.checkpoint("X")["verdict"] == "AVOID"
     rd = _run_with(tmp_path / "b", monkeypatch, {"P2.2": [], "P2.3": [RED("B-LEVERAGE")]})
     assert not decide.checkpoint("X")["stop"] and not (rd / "data" / "early_stop.json").exists()
+
+
+def test_same_flag_in_two_cards_counts_once(tmp_path):
+    # FINEORG: B-RPT-ACQ raised by P2.3 and P3.1 is one problem: 1 RED caps at WATCHLIST, not PASS.
+    acq = {"id": "B-RPT-ACQ", "severity": "RED", "check": "related-party acquisition", "citations": ["S:metrics.x"], "resolved": False}
+    c = cards(flags_p31=[acq])
+    c["P2.3"] = {"flags": [dict(acq)], "payload": {}}
+    r = run(tmp_path, c, metrics(), val())
+    assert r["verdict"] == "WATCHLIST" and r["flag_counts"]["RED"] == 1
+    assert sorted(next(f for f in r["flags"] if f["id"] == "B-RPT-ACQ")["cards"]) == ["P2.3", "P3.1"]
+
+
+def test_flag_copy_resolved_in_one_card_stays_unresolved(tmp_path):
+    a = {"id": "B-X", "severity": "RED", "check": "x", "resolved": True, "resolution": "r"}
+    b = {"id": "B-X", "severity": "RED", "check": "x", "resolved": False}
+    flags = decide.collect_flags(tmp_path, {"P2.3": {"flags": [a]}, "P3.1": {"flags": [b]}})
+    assert len(flags) == 1 and not flags[0]["resolved"]
+
+
+def test_one_governance_red_with_concerns_caps_at_watchlist(tmp_path):
+    # TIPSMUSIC: the RED already caps at WATCHLIST; integrity CONCERNS from that RED must not also give PASS.
+    sell = {"id": "G-PROMOTER-SELL", "severity": "RED", "check": "promoter selling", "citations": ["S:metrics.x"], "resolved": False}
+    r = run(tmp_path, cards(integrity="CONCERNS", flags_p31=[sell]), metrics(), val())
+    assert r["verdict"] == "WATCHLIST"
+    q4 = next(g for g in r["gates"] if g["gate"] == "G4 Q4 management")
+    assert q4["result"] == "CAP"
+
+
+def test_concerns_without_a_red_or_beyond_flags_still_fails_q4(tmp_path):
+    assert run(tmp_path, cards(integrity="CONCERNS"), metrics(), val())["verdict"] == "PASS"
+    sell = {"id": "G-PROMOTER-SELL", "severity": "RED", "check": "promoter selling", "resolved": False}
+    c = cards(integrity="CONCERNS", flags_p31=[sell])
+    c["P3.4"]["payload"]["integrity"]["concerns_beyond_flags"] = True
+    assert run(tmp_path, c, metrics(), val())["verdict"] == "PASS"
+
+
+def test_peer_pe_prefers_chosen_peers_and_drops_microcaps():
+    peers_json = {"FSL": {"pe": 23.6}, "SAGILITY": {"pe": 20.6}, "DATAMATICS": {"pe": 15.9}}
+    scr = {"industry_peers": [{"slug": "ECLERX", "P/E": 20.0, "Mar Cap Rs.Cr.": 14560}, {"slug": "FSL", "P/E": 23.6, "Mar Cap Rs.Cr.": 20108},
+                              {"slug": "NSB", "P/E": 5.8, "Mar Cap Rs.Cr.": 40}, {"slug": "CAD", "P/E": 3.7, "Mar Cap Rs.Cr.": 60},
+                              {"slug": "DATAMATICS", "P/E": 15.9, "Mar Cap Rs.Cr.": 4193}]}
+    assert valuation.peer_median_pe(peers_json, scr, "ECLERX", 14560) == (20.6, "S:peers")
+    pe, src = valuation.peer_median_pe({}, scr, "ECLERX", 14560)
+    assert src == "S:screener.industry_peers" and pe == pytest.approx((23.6 + 15.9) / 2)
+
+
+def test_weighted_return_is_held_to_cost_of_capital_not_the_hurdle(tmp_path):
+    # base clears the 18% hurdle; the bear case drags the weighted average to 15%: that is enough
+    assert run(tmp_path, cards(), metrics(), val(base_r=0.19, pw=0.15))["verdict"] == "BUY"
+    assert run(tmp_path, cards(), metrics(), val(base_r=0.19, pw=0.13))["verdict"] == "WATCHLIST"
+    assert run(tmp_path, cards(), metrics(), val(base_r=0.17, pw=0.16))["verdict"] == "WATCHLIST"

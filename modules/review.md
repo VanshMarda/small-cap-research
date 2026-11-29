@@ -13,7 +13,9 @@ mid-Nov, mid-Feb and end-May. `isr status` lists companies with `review_due`.
 3. **Carry forward** stages that do not change quarterly:
    `isr carry-cards KEY P1.1 P1.2 P2.1 P2.3 P4.1 P4.2 P4.3`.
    (If a new annual report arrived since the last full run, do a full `research` run instead.)
-4. **Re-run** these stage workers on the new evidence (same modules, same validation):
+4. **Re-run** these stage workers on the new evidence (same modules, same validation; spawn
+   them as `subagent_type: isr-worker`, build each pack with `isr pack KEY <stage>` first, and
+   use `isr scorecard KEY` for P3.4):
    - P2.2 (scripted flags change with the new numbers; check the new limited-review report)
    - P3.1 (shareholding, pledges, announcements, resignations, rating actions since last run)
    - P3.2 (score targets whose deadlines passed this quarter; add new targets)

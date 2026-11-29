@@ -1,6 +1,8 @@
 # Your portfolio policy. Edit these; the decision engine reads them. They are not advice.
 
 hurdle_rate: 0.18                 # minimum base-case annual return per share to BUY
+weighted_return_min: 0.14         # minimum probability-weighted 5y return (= cost of capital); the bear case
+                                  # already drags this average, so it is not held to the full hurdle
 bear_drawdown_max_3y: 0.35        # worst acceptable bear-case price fall over 3 years
 upside_downside_min: 2.5          # (base upside) / (bear downside)
 buy_high_extra_return: 0.05       # BUY (High conviction) needs hurdle + this
